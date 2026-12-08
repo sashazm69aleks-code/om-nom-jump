@@ -70,7 +70,7 @@
     <canvas id="game" tabindex="0"></canvas>
     <div class="hint">
       Управление: <b>A</b> (влево) · <b>D</b> (вправо) · <b>S</b> (вниз) · <b>W</b> (вверх / выстрел)<br>
-      Также работают стрелки и клик мыши · Пружины, движущиеся панели и смена цвета каждые 1000 очков
+      Также работают стрелки и сенсор · +1 очко за каждую панель · Ракеты дают полёт без урона!
     </div>
   </div>
 
@@ -90,7 +90,6 @@
     const ctx = canvas.getContext('2d');
     canvas.focus();
 
-    // Базовые логические размеры игрового мира
     const BASE_WIDTH = 400;
     const BASE_HEIGHT = 600;
     let viewScale = 1;
@@ -121,8 +120,6 @@
       canvas.width = Math.round(cssWidth * dpr);
       canvas.height = Math.round(cssHeight * dpr);
 
-      // Масштабируем так, чтобы на узких экранах (например, iPhone 11 Pro 375x812)
-      // помещалась вся ширина 400, а по вертикали открывалось больше игрового пространства
       const scaleX = cssWidth / BASE_WIDTH;
       const scaleY = cssHeight / BASE_HEIGHT;
 
@@ -207,7 +204,9 @@
       blinkTimer: 0,
       airBoostUsed: false,
       jumpAnim: 0,
-      jumpAnimPower: 1
+      jumpAnimPower: 1,
+      rocketTimer: 0,
+      rocketMaxFrames: 210 // ~3.5 сек при 60 FPS
     };
 
     const keys = { left: false, right: false, down: false };
@@ -228,6 +227,10 @@
     let particles = [];
     let jumpRings = [];
 
+    function isRocketActive() {
+      return player.rocketTimer > 0;
+    }
+
     function triggerShake(amount) {
       screenShake = Math.max(screenShake, amount);
     }
@@ -246,12 +249,13 @@
     }
 
     function getTheme() {
-      return themes[Math.floor(score / 1000) % themes.length];
+      return themes[Math.floor(score / 15) % themes.length];
     }
 
     function createPlatform(x, y, allowSpecial = true) {
-      const moving = allowSpecial && Math.random() < 0.32;
-      const hasSpring = allowSpecial && !moving && Math.random() < 0.24;
+      const moving = allowSpecial && Math.random() < 0.3;
+      const hasSpring = allowSpecial && !moving && Math.random() < 0.2;
+      const hasRocket = allowSpecial && !moving && !hasSpring && Math.random() < 0.16;
       const springPalette = springPalettes[Math.floor(Math.random() * springPalettes.length)];
       return {
         x: x,
@@ -263,20 +267,38 @@
         hasSpring: hasSpring,
         springBounce: 0,
         panelBounce: 0,
-        springPalette: springPalette
+        springPalette: springPalette,
+        hasRocket: hasRocket,
+        scored: false
       };
     }
 
     function initPlatforms() {
       platforms = [];
-      platforms.push(createPlatform(157, 500, false));
+      const startPlatform = createPlatform(157, 500, false);
+      startPlatform.scored = true;
+      platforms.push(startPlatform);
+
       for (let i = 1; i < platformCount; i++) {
-        platforms.push(createPlatform(
+        const p = createPlatform(
           Math.random() * (BASE_WIDTH - 86),
           BASE_HEIGHT - i * 75,
           true
-        ));
+        );
+        if (p.y >= player.y + player.radius * 2) {
+          p.scored = true;
+        }
+        platforms.push(p);
       }
+    }
+
+    function activateRocket() {
+      player.rocketTimer = player.rocketMaxFrames;
+      player.vy = -12.5;
+      player.airBoostUsed = false;
+      triggerShake(7);
+      spawnParticles(player.x + player.radius, player.y + player.radius * 2, '#38bdf8', 16);
+      spawnParticles(player.x + player.radius, player.y + player.radius * 2, '#f97316', 12);
     }
 
     function trySpawnMonster(yPos) {
@@ -306,7 +328,7 @@
       }
 
       if (m.hp <= 0) {
-        score += 50;
+        score += 3;
         triggerShake(11);
         spawnParticles(m.x + m.width / 2, m.y + m.height / 2, m.style.body, 16);
         monsters.splice(index, 1);
@@ -333,7 +355,7 @@
     function handleUpAction(targetX) {
       if (gameOver) return;
       shoot(targetX);
-      if (!player.airBoostUsed && player.vy > -4) {
+      if (!isRocketActive() && !player.airBoostUsed && player.vy > -4) {
         player.vy = -10.5;
         player.airBoostUsed = true;
         startJumpAnimation(player.x + player.radius, player.y + player.radius * 2, 0.9);
@@ -357,7 +379,7 @@
     }
 
     function damagePlayer() {
-      if (player.invulnTimer > 0) return;
+      if (isRocketActive() || player.invulnTimer > 0) return;
       player.lives -= 1;
       player.invulnTimer = 60;
       triggerShake(10);
@@ -372,7 +394,6 @@
       return (clientX - rect.left) / viewScale;
     }
 
-    // Сенсорное управление для телефона
     canvas.addEventListener('touchstart', (e) => {
       e.preventDefault();
       if (!e.touches.length) return;
@@ -406,7 +427,6 @@
       e.preventDefault();
       if (gameOver) return;
 
-      // Короткое касание (тап) — выстрел и воздушный буст
       if (touchMovedDistance < 14) {
         handleUpAction(touchTargetX);
       }
@@ -481,6 +501,7 @@
       player.airBoostUsed = false;
       player.jumpAnim = 0;
       player.jumpAnimPower = 1;
+      player.rocketTimer = 0;
       keys.left = false;
       keys.right = false;
       keys.down = false;
@@ -506,6 +527,20 @@
 
       if (player.jumpAnim > 0) {
         player.jumpAnim = Math.max(0, player.jumpAnim - 0.08);
+      }
+
+      if (player.rocketTimer > 0) {
+        player.rocketTimer--;
+        if (Math.random() < 0.75) {
+          particles.push({
+            x: player.x + player.radius + (Math.random() * 14 - 7),
+            y: player.y + player.radius * 2 + 8,
+            vx: (Math.random() - 0.5) * 2.2,
+            vy: 3.5 + Math.random() * 2.5,
+            life: 16,
+            color: Math.random() < 0.55 ? '#38bdf8' : '#fb923c'
+          });
+        }
       }
 
       for (let i = jumpRings.length - 1; i >= 0; i--) {
@@ -565,13 +600,32 @@
         }
       }
 
-      player.vy += player.gravity + (keys.down ? 0.65 : 0);
+      if (isRocketActive()) {
+        player.vy = -10.2;
+      } else {
+        player.vy += player.gravity + (keys.down ? 0.65 : 0);
+      }
       player.y += player.vy;
 
-      if (player.vy > 0) {
-        const footY = player.y + diameter;
-        for (let i = 0; i < platforms.length; i++) {
-          const p = platforms[i];
+      const footY = player.y + diameter;
+
+      // Проверка подбора ракеты на платформе и приземлений
+      for (let i = 0; i < platforms.length; i++) {
+        const p = platforms[i];
+
+        if (p.hasRocket) {
+          const rx = p.x + p.width / 2;
+          const ry = p.y - 22;
+          const pCenterX = player.x + player.radius;
+          const pCenterY = player.y + player.radius;
+          const distSq = (pCenterX - rx) * (pCenterX - rx) + (pCenterY - ry) * (pCenterY - ry);
+          if (distSq < (player.radius + 22) * (player.radius + 22)) {
+            p.hasRocket = false;
+            activateRocket();
+          }
+        }
+
+        if (!isRocketActive() && player.vy > 0) {
           const horizOverlap = player.x + diameter * 0.75 > p.x && player.x + diameter * 0.25 < p.x + p.width;
           if (!horizOverlap) continue;
 
@@ -598,534 +652,18 @@
         }
       }
 
+      // Начисление +1 очка за каждую пройденную панель
+      for (let i = 0; i < platforms.length; i++) {
+        const p = platforms[i];
+        if (!p.scored && footY <= p.y + 4) {
+          p.scored = true;
+          score += 1;
+        }
+      }
+
       const scrollThreshold = Math.min(280, worldHeight * 0.42);
       if (player.y < scrollThreshold) {
         const diff = scrollThreshold - player.y;
         player.y = scrollThreshold;
-        score += Math.floor(diff);
 
-        for (let i = 0; i < platforms.length; i++) {
-          platforms[i].y += diff;
-          if (platforms[i].y > worldHeight) {
-            const newY = Math.random() * 15;
-            const newX = Math.random() * (BASE_WIDTH - 86);
-            platforms[i] = createPlatform(newX, newY, true);
-            trySpawnMonster(newY);
-          }
-        }
-
-        for (let i = 0; i < monsters.length; i++) {
-          monsters[i].y += diff;
-        }
-
-        for (let i = 0; i < jumpRings.length; i++) {
-          jumpRings[i].y += diff;
-        }
-      }
-
-      for (let i = projectiles.length - 1; i >= 0; i--) {
-        const pr = projectiles[i];
-        pr.x += pr.vx;
-        pr.y += pr.vy;
-
-        if (pr.y < -20 || pr.x < -20 || pr.x > BASE_WIDTH + 20) {
-          projectiles.splice(i, 1);
-          continue;
-        }
-
-        let hit = false;
-        for (let j = monsters.length - 1; j >= 0; j--) {
-          const m = monsters[j];
-          if (
-            pr.x + pr.radius > m.x &&
-            pr.x - pr.radius < m.x + m.width &&
-            pr.y + pr.radius > m.y &&
-            pr.y - pr.radius < m.y + m.height
-          ) {
-            hit = true;
-            spawnParticles(pr.x, pr.y, '#fbbf24', 6);
-            hitMonster(m, j, 1, false);
-            break;
-          }
-        }
-
-        if (hit) {
-          projectiles.splice(i, 1);
-        }
-      }
-
-      const pCenterX = player.x + player.radius;
-      const pCenterY = player.y + player.radius;
-
-      for (let i = monsters.length - 1; i >= 0; i--) {
-        const m = monsters[i];
-        if (m.shakeTimer > 0) {
-          m.shakeTimer--;
-        }
-
-        m.x += m.vx;
-        if (m.x <= 10 || m.x + m.width >= BASE_WIDTH - 10) {
-          m.vx *= -1;
-        }
-
-        const closestX = Math.max(m.x, Math.min(pCenterX, m.x + m.width));
-        const closestY = Math.max(m.y, Math.min(pCenterY, m.y + m.height));
-        const dx = pCenterX - closestX;
-        const dy = pCenterY - closestY;
-
-        if (dx * dx + dy * dy < player.radius * player.radius) {
-          if (player.vy > 0 && pCenterY < m.y + m.height * 0.55) {
-            player.vy = player.jumpForce;
-            player.airBoostUsed = false;
-            startJumpAnimation(pCenterX, m.y, 1.15);
-            spawnParticles(closestX, m.y, '#38bdf8', 9);
-            hitMonster(m, i, 1, true);
-          } else {
-            damagePlayer();
-            monsters.splice(i, 1);
-          }
-          continue;
-        }
-
-        if (m.y > worldHeight + 50) {
-          monsters.splice(i, 1);
-        }
-      }
-
-      for (let i = particles.length - 1; i >= 0; i--) {
-        const pt = particles[i];
-        pt.x += pt.vx;
-        pt.y += pt.vy;
-        pt.life -= 1;
-        if (pt.life <= 0) {
-          particles.splice(i, 1);
-        }
-      }
-
-      if (player.y > worldHeight) {
-        gameOver = true;
-      }
-    }
-
-    function drawBackground(theme) {
-      const grad = ctx.createLinearGradient(0, 0, BASE_WIDTH, worldHeight);
-      grad.addColorStop(0, theme.bgTop);
-      grad.addColorStop(1, theme.bgBottom);
-      ctx.fillStyle = grad;
-      ctx.fillRect(-20, -20, BASE_WIDTH + 40, worldHeight + 40);
-
-      ctx.save();
-      ctx.font = fontSize + 'px monospace';
-      ctx.globalAlpha = theme.mode === 'matrix' ? 0.28 : 0.11;
-      for (let i = 0; i < matrixDrops.length; i++) {
-        const ch = matrixChars[Math.floor((i * 7 + matrixDrops[i] * 3) % matrixChars.length)];
-        ctx.fillStyle = theme.matrixColor;
-        ctx.fillText(ch, i * fontSize, matrixDrops[i] * fontSize);
-      }
-      ctx.restore();
-
-      ctx.save();
-      for (let i = 0; i < ambientDrops.length; i++) {
-        const d = ambientDrops[i];
-        ctx.save();
-        ctx.translate(d.x, d.y);
-        ctx.rotate(d.ang);
-
-        ctx.fillStyle = theme.dropColor;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, d.rx, d.ry, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-        ctx.beginPath();
-        ctx.ellipse(-d.rx * 0.28, -d.ry * 0.25, d.rx * 0.28, d.ry * 0.16, -0.3, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-      ctx.restore();
-
-      if (theme.mode === 'iridescent') {
-        ctx.save();
-        const glow = ctx.createRadialGradient(
-          BASE_WIDTH * 0.7,
-          worldHeight * 0.25,
-          20,
-          BASE_WIDTH * 0.5,
-          worldHeight * 0.5,
-          360
-        );
-        glow.addColorStop(0, 'rgba(125, 211, 252, 0.14)');
-        glow.addColorStop(0.5, 'rgba(244, 114, 182, 0.08)');
-        glow.addColorStop(1, 'rgba(15, 23, 42, 0)');
-        ctx.fillStyle = glow;
-        ctx.fillRect(0, 0, BASE_WIDTH, worldHeight);
-        ctx.restore();
-      }
-    }
-
-    function drawJumpRings() {
-      for (let i = 0; i < jumpRings.length; i++) {
-        const ring = jumpRings[i];
-        ctx.save();
-        ctx.strokeStyle = ring.color;
-        ctx.globalAlpha = Math.max(0, ring.alpha);
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.ellipse(ring.x, ring.y, ring.radius, ring.radius * 0.35, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
-
-    function drawSpringCoil(cx, baseY, bounce, palette) {
-      const stretch = 1 + bounce * 0.35;
-      const coils = 5;
-      const coilGap = 3.1 * stretch;
-      const rx = 10.5;
-      const ry = 2.6;
-
-      ctx.save();
-      ctx.lineWidth = 2.4;
-
-      for (let c = 0; c < coils; c++) {
-        const y = baseY - 2 - c * coilGap;
-        const grad = ctx.createLinearGradient(cx - rx, y, cx + rx, y);
-        grad.addColorStop(0, palette.c1);
-        grad.addColorStop(0.55, palette.c2);
-        grad.addColorStop(1, palette.c1);
-
-        ctx.strokeStyle = grad;
-        ctx.beginPath();
-        ctx.ellipse(cx, y, rx, ry, 0, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.ellipse(cx, y - 0.8, rx * 0.78, ry * 0.5, 0, Math.PI * 1.1, Math.PI * 1.9);
-        ctx.stroke();
-        ctx.lineWidth = 2.4;
-      }
-
-      ctx.restore();
-    }
-
-    function drawPlatformPanel(p, theme) {
-      const radius = p.height / 2;
-      const offsetY = p.panelBounce * 4;
-      const baseFill = p.moving ? '#f59e0b' : theme.platform;
-      const shadeFill = p.moving ? '#b45309' : theme.platformShade;
-      const strokeFill = p.moving ? '#451a03' : theme.border;
-
-      ctx.save();
-      ctx.translate(0, offsetY);
-
-      ctx.fillStyle = baseFill;
-      ctx.strokeStyle = strokeFill;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.roundRect(p.x, p.y, p.width, p.height, radius);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = shadeFill;
-      ctx.beginPath();
-      ctx.roundRect(p.x + 3, p.y + p.height * 0.56, p.width - 6, p.height * 0.34, radius * 0.6);
-      ctx.fill();
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
-      ctx.beginPath();
-      ctx.roundRect(p.x + 8, p.y + 3, p.width - 16, 3.2, 2);
-      ctx.fill();
-
-      if (p.hasSpring) {
-        drawSpringCoil(p.x + p.width / 2, p.y, p.springBounce, p.springPalette);
-      }
-
-      ctx.restore();
-    }
-
-    function drawMonsters() {
-      const t = Date.now() * 0.012;
-
-      for (let i = 0; i < monsters.length; i++) {
-        const m = monsters[i];
-        const st = m.style;
-        const isShaking = m.shakeTimer > 0;
-        const vibX = isShaking ? Math.sin(Date.now() * 0.09) * 5 : 0;
-        const vibY = isShaking ? Math.cos(Date.now() * 0.08) * 3 : 0;
-        const cx = m.x + m.width / 2 + vibX;
-        const cy = m.y + m.height / 2 + vibY;
-        const rx = m.width / 2;
-        const ry = m.height / 2;
-
-        ctx.save();
-        ctx.translate(cx, cy);
-
-        const tentacleOffsets = [-16, -5, 6, 17];
-        for (let k = 0; k < tentacleOffsets.length; k++) {
-          const tx = tentacleOffsets[k];
-          const sway = Math.sin(t + k * 1.3) * 3;
-          ctx.strokeStyle = st.dark;
-          ctx.lineWidth = 2.2;
-          ctx.beginPath();
-          ctx.moveTo(tx * 0.7, -ry * 0.75);
-          ctx.quadraticCurveTo(tx + sway, -ry - 9, tx + sway * 1.2, -ry - 12);
-          ctx.stroke();
-
-          ctx.fillStyle = isShaking ? '#ffffff' : st.body;
-          ctx.beginPath();
-          ctx.arc(tx + sway * 1.2, -ry - 12, 4.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-
-        ctx.strokeStyle = isShaking ? '#ffffff' : st.body;
-        ctx.lineWidth = 2;
-        const spikes = 16;
-        for (let s = 0; s < spikes; s++) {
-          const ang = (s / spikes) * Math.PI * 2 + Math.sin(t * 0.5) * 0.08;
-          const x1 = Math.cos(ang) * (rx - 2);
-          const y1 = Math.sin(ang) * (ry - 2);
-          const x2 = Math.cos(ang) * (rx + 5);
-          const y2 = Math.sin(ang) * (ry + 5);
-          ctx.beginPath();
-          ctx.moveTo(x1, y1);
-          ctx.lineTo(x2, y2);
-          ctx.stroke();
-        }
-
-        ctx.fillStyle = isShaking ? '#ffffff' : st.body;
-        ctx.strokeStyle = st.dark;
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        const lookX = Math.max(-2.5, Math.min(2.5, (player.x - m.x) * 0.02));
-        ctx.fillStyle = st.eyeBg;
-        ctx.beginPath();
-        ctx.arc(-8, -5, 8.5, 0, Math.PI * 2);
-        ctx.arc(8, -5, 8.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = st.pupil;
-        ctx.beginPath();
-        ctx.arc(-7 + lookX, -4.5, 4.2, 0, Math.PI * 2);
-        ctx.arc(7 + lookX, -4.5, 4.2, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#090d16';
-        ctx.beginPath();
-        ctx.arc(-7 + lookX, -4.5, 2, 0, Math.PI * 2);
-        ctx.arc(7 + lookX, -4.5, 2, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = st.mouth;
-        ctx.beginPath();
-        ctx.ellipse(0, 8, 13, 7.5, 0, 0, Math.PI);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = st.teeth;
-        const teethX = [-8, -3, 2, 7];
-        for (let z = 0; z < teethX.length; z++) {
-          ctx.beginPath();
-          ctx.moveTo(teethX[z] - 2.2, 8);
-          ctx.lineTo(teethX[z], 13);
-          ctx.lineTo(teethX[z] + 2.2, 8);
-          ctx.closePath();
-          ctx.fill();
-        }
-
-        ctx.restore();
-      }
-    }
-
-    function drawOmNom() {
-      if (player.invulnTimer > 0 && Math.floor(player.invulnTimer / 5) % 2 === 0) return;
-
-      const cx = player.x + player.radius;
-      const cy = player.y + player.radius;
-      const r = player.radius;
-
-      let scaleX = 1;
-      let scaleY = 1;
-      let extraShiftY = 0;
-
-      if (player.jumpAnim > 0.72) {
-        const squashT = (player.jumpAnim - 0.72) / 0.28;
-        scaleX = 1 + 0.22 * squashT;
-        scaleY = 1 - 0.2 * squashT;
-        extraShiftY = 3 * squashT;
-      } else if (player.jumpAnim > 0) {
-        const stretchT = player.jumpAnim / 0.72;
-        const boost = 0.16 * player.jumpAnimPower * stretchT;
-        scaleX = 1 - boost * 0.85;
-        scaleY = 1 + boost;
-      } else if (player.vy < -2) {
-        scaleX = 0.92;
-        scaleY = 1.08;
-      } else if (player.vy > 3) {
-        scaleX = 1.08;
-        scaleY = 0.92;
-      }
-
-      const tilt = Math.max(-0.22, Math.min(0.22, player.vx * 0.03));
-      const lookX = player.vx * 0.35;
-      const isBlinking = player.blinkTimer > 172;
-      const wave = Math.sin(Date.now() * 0.012) * 3;
-      const legKick = player.jumpAnim > 0 ? Math.sin(player.jumpAnim * Math.PI) * 6 : (player.vy < 0 ? -wave : 0);
-
-      ctx.save();
-      ctx.translate(cx, cy + extraShiftY);
-      ctx.rotate(tilt);
-      ctx.scale(scaleX, scaleY);
-
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#1a3300';
-
-      ctx.fillStyle = '#8cc63f';
-      ctx.beginPath();
-      ctx.moveTo(-4, -r + 2);
-      ctx.quadraticCurveTo(-2 + wave, -r - 13, 6 + wave, -r - 9);
-      ctx.quadraticCurveTo(2, -r + 2, 4, -r + 2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#7ac143';
-      ctx.beginPath();
-      ctx.ellipse(-r + 3, r - 6 + legKick, 7, 5, -0.25, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.ellipse(r - 3, r - 6 + legKick, 7, 5, 0.25, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#8cc63f';
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#991b1b';
-      ctx.beginPath();
-      ctx.ellipse(0, 7, 12, 8, 0, 0, Math.PI);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#fff';
-      ctx.beginPath();
-      ctx.moveTo(-7, 7);
-      ctx.lineTo(-5, 10);
-      ctx.lineTo(-3, 7);
-      ctx.moveTo(3, 7);
-      ctx.lineTo(5, 10);
-      ctx.lineTo(7, 7);
-      ctx.fill();
-
-      ctx.fillStyle = '#fff';
-      ctx.beginPath();
-      ctx.arc(-8, -6, 10, 0, Math.PI * 2);
-      ctx.arc(8, -6, 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      if (isBlinking) {
-        ctx.beginPath();
-        ctx.moveTo(-16, -6);
-        ctx.lineTo(-1, -6);
-        ctx.moveTo(1, -6);
-        ctx.lineTo(16, -6);
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = '#111827';
-        ctx.beginPath();
-        ctx.arc(-6 + lookX, -5, 4, 0, Math.PI * 2);
-        ctx.arc(6 + lookX, -5, 4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.restore();
-    }
-
-    function draw() {
-      const theme = getTheme();
-
-      ctx.save();
-      if (screenShake > 0) {
-        const sx = (Math.random() * 2 - 1) * screenShake;
-        const sy = (Math.random() * 2 - 1) * screenShake;
-        ctx.translate(sx, sy);
-      }
-
-      drawBackground(theme);
-      drawJumpRings();
-
-      for (let i = 0; i < platforms.length; i++) {
-        drawPlatformPanel(platforms[i], theme);
-      }
-
-      ctx.fillStyle = '#ff2a2a';
-      for (let i = 0; i < projectiles.length; i++) {
-        const pr = projectiles[i];
-        ctx.beginPath();
-        ctx.arc(pr.x, pr.y, pr.radius, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      drawMonsters();
-      drawOmNom();
-
-      for (let i = 0; i < particles.length; i++) {
-        const pt = particles[i];
-        ctx.fillStyle = pt.color;
-        ctx.fillRect(pt.x, pt.y, 4, 4);
-      }
-
-      const hudTop = Math.max(30, viewOffsetY + 28);
-      ctx.fillStyle = theme.text;
-      ctx.font = 'bold 18px sans-serif';
-      ctx.fillText('Счёт: ' + score, 15, hudTop);
-
-      ctx.font = 'bold 15px sans-serif';
-      ctx.fillText('Жизни: ' + '♥'.repeat(Math.max(0, player.lives)), 15, hudTop + 22);
-
-      if (gameOver) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
-        ctx.fillRect(-20, -20, BASE_WIDTH + 40, worldHeight + 40);
-
-        const midY = worldHeight * 0.45;
-        ctx.fillStyle = '#FFF';
-        ctx.font = 'bold 28px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('Игра окончена!', BASE_WIDTH / 2, midY - 20);
-        ctx.font = '18px sans-serif';
-        ctx.fillText('Итоговый счёт: ' + score, BASE_WIDTH / 2, midY + 20);
-        ctx.fillText('Нажмите на экран или Пробел', BASE_WIDTH / 2, midY + 60);
-        ctx.textAlign = 'left';
-      }
-
-      ctx.restore();
-    }
-
-    function loop() {
-      update();
-      draw();
-      if (!gameOver) {
-        animFrameId = requestAnimationFrame(loop);
-      }
-    }
-
-    initPlatforms();
-    loop();
-  </script>
-</body>
-</html>
+        for (let i
