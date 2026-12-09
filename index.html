@@ -70,7 +70,7 @@
     <canvas id="game" tabindex="0"></canvas>
     <div class="hint">
       Управление: <b>A</b> (влево) · <b>D</b> (вправо) · <b>S</b> (вниз) · <b>W</b> (вверх / выстрел)<br>
-      5 уровней со сменой цвета боковой неоновой рамки, грозовых молний и панелей · Хрупкие панели со 120 очков!
+      Рекорды автоматически отправляются в бот · Хрупкие панели со 120 очков!
     </div>
   </div>
 
@@ -84,6 +84,51 @@
       }
       if (tg.setBackgroundColor) tg.setBackgroundColor('#090b0f');
       if (tg.setHeaderColor) tg.setHeaderColor('#090b0f');
+    }
+
+    const BEST_SCORE_STORAGE_KEY = 'neon_jumper_best_score';
+
+    function loadBestScore() {
+      try {
+        const saved = parseInt(localStorage.getItem(BEST_SCORE_STORAGE_KEY) || '0', 10);
+        return Number.isFinite(saved) && saved > 0 ? saved : 0;
+      } catch (_) {
+        return 0;
+      }
+    }
+
+    function saveBestScore(val) {
+      try {
+        localStorage.setItem(BEST_SCORE_STORAGE_KEY, String(val));
+      } catch (_) {}
+    }
+
+    let bestScore = loadBestScore();
+    let recordSentInRun = false;
+    let botSyncStatus = '';
+
+    function sendRecordToBot(currentScore, currentBest, isNewRecord) {
+      if (recordSentInRun) return;
+      recordSentInRun = true;
+
+      const payload = JSON.stringify({
+        type: 'new_record',
+        score: currentScore,
+        bestScore: currentBest,
+        isNewRecord: isNewRecord
+      });
+
+      if (tg && typeof tg.sendData === 'function') {
+        try {
+          tg.sendData(payload);
+          botSyncStatus = isNewRecord ? 'Новый рекорд отправлен в бот' : 'Результат отправлен в бот';
+          return;
+        } catch (_) {
+          botSyncStatus = 'Рекорд сохранён локально';
+          return;
+        }
+      }
+      botSyncStatus = 'Рекорд сохранён локально';
     }
 
     const canvas = document.getElementById('game');
@@ -298,6 +343,17 @@
       return levelThemes[getLevel()] || levelThemes[1];
     }
 
+    function triggerGameOver() {
+      if (gameOver) return;
+      gameOver = true;
+      const isNewRecord = score > bestScore;
+      if (isNewRecord) {
+        bestScore = score;
+        saveBestScore(bestScore);
+      }
+      sendRecordToBot(score, bestScore, isNewRecord);
+    }
+
     function createPlatform(x, y, allowSpecial = true) {
       let fragileChance = 0;
       if (score >= 120 && score < 300) fragileChance = 0.11;
@@ -456,7 +512,7 @@
       triggerShake(10);
       spawnParticles(player.x + player.radius, player.y + player.radius, '#ef4444', 14);
       if (player.lives <= 0) {
-        gameOver = true;
+        triggerGameOver();
       }
     }
 
@@ -579,6 +635,8 @@
       touchActive = false;
       touchTargetX = null;
       score = 0;
+      recordSentInRun = false;
+      botSyncStatus = '';
       screenShake = 0;
       gameOver = false;
       projectiles = [];
@@ -841,7 +899,7 @@
       }
 
       if (player.y > worldHeight) {
-        gameOver = true;
+        triggerGameOver();
       }
     }
 
@@ -921,7 +979,6 @@
       ctx.restore();
     }
 
-    // Компактная неоновая полоса по бокам (2–3 переплетённых нити), не замыливающая центр экрана
     function drawSideNeonWeave(theme, t) {
       ctx.save();
       ctx.lineCap = 'round';
@@ -946,7 +1003,6 @@
 
       const step = 32;
 
-      // Левый край: 3 аккуратные переплетённые неоновые полосы
       for (let s = 0; s < 3; s++) {
         const pts = [];
         for (let y = -step; y <= worldHeight + step; y += step) {
@@ -958,7 +1014,6 @@
         drawStrand(pts, 2.6 - s * 0.4, s === 1 ? theme.neonBright : theme.neonMain, 0.68 - s * 0.1, 7);
       }
 
-      // Правый край: 3 аккуратные переплетённые неоновые полосы
       for (let s = 0; s < 3; s++) {
         const pts = [];
         for (let y = -step; y <= worldHeight + step; y += step) {
@@ -1125,7 +1180,6 @@
       ctx.restore();
     }
 
-    // Задняя часть ракеты (спинка кабины и пламя) — рисуется позади персонажа
     function drawRocketBack(cx, cy) {
       const bob = Math.sin(Date.now() * 0.012) * 2.5;
       const flicker = 1 + Math.sin(Date.now() * 0.045) * 0.25;
@@ -1145,7 +1199,6 @@
       ctx.closePath();
       ctx.fill();
 
-      // Тёмный внутренний отсек кабины позади персонажа
       ctx.fillStyle = '#1e1b4b';
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 2.4;
@@ -1157,14 +1210,12 @@
       ctx.restore();
     }
 
-    // Передний корпус ракеты с открытым кокпитом — рисуется поверх персонажа, так что персонаж внутри
     function drawRocketFront(cx, cy) {
       const bob = Math.sin(Date.now() * 0.012) * 2.5;
 
       ctx.save();
       ctx.translate(cx, cy + bob);
 
-      // Антенна сверху
       ctx.strokeStyle = '#4d7c0f';
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -1172,7 +1223,6 @@
       ctx.lineTo(0, -54);
       ctx.stroke();
 
-      // Боковые стабилизаторы
       ctx.strokeStyle = '#111827';
       ctx.lineWidth = 2.5;
       ctx.fillStyle = '#16a34a';
@@ -1192,7 +1242,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // Нижняя часть корпуса и жёлтая полоса (закрывает ноги внутри кабины)
       ctx.fillStyle = '#f97316';
       ctx.beginPath();
       ctx.moveTo(-16, 2);
@@ -1209,7 +1258,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // Верхний козырёк и нос ракеты над головой персонажа
       ctx.fillStyle = '#f97316';
       ctx.beginPath();
       ctx.moveTo(0, -41);
@@ -1230,7 +1278,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // Прозрачное стекло кабины с лёгким бликом поверх персонажа
       ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
       ctx.strokeStyle = '#eab308';
       ctx.lineWidth = 2.2;
@@ -1779,7 +1826,6 @@
       let shiftY = 0;
 
       if (inRocket) {
-        // В ракете персонаж сидит компактно внутри кабины
         legExtend = -2;
         bodyScaleX = 0.84;
         bodyScaleY = 0.82;
@@ -2194,7 +2240,6 @@
 
     function draw() {
       const theme = getTheme();
-      const currentLevel = getLevel();
 
       ctx.save();
       if (screenShake > 0) {
@@ -2234,7 +2279,7 @@
 
       ctx.font = 'bold 15px sans-serif';
       ctx.fillText('Жизни: ' + '♥'.repeat(Math.max(0, player.lives)), 15, hudTop + 22);
-      ctx.fillText('Уровень: ' + currentLevel + ' / 5', 15, hudTop + 44);
+      ctx.fillText('Рекорд: ' + bestScore, 15, hudTop + 44);
 
       if (isRocketActive()) {
         const secLeft = (player.rocketTimer / 60).toFixed(1);
@@ -2251,10 +2296,18 @@
         ctx.fillStyle = '#FFF';
         ctx.font = 'bold 28px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Игра окончена!', BASE_WIDTH / 2, midY - 30);
+        ctx.fillText('Игра окончена!', BASE_WIDTH / 2, midY - 40);
         ctx.font = '18px sans-serif';
-        ctx.fillText('Итоговый счёт: ' + score + ' (Уровень ' + currentLevel + ')', BASE_WIDTH / 2, midY + 10);
-        ctx.fillText('Нажмите на экран или Пробел', BASE_WIDTH / 2, midY + 50);
+        ctx.fillText('Итоговый счёт: ' + score, BASE_WIDTH / 2, midY);
+        ctx.fillText('Рекорд: ' + bestScore, BASE_WIDTH / 2, midY + 28);
+        if (botSyncStatus) {
+          ctx.font = '14px sans-serif';
+          ctx.fillStyle = '#86efac';
+          ctx.fillText(botSyncStatus, BASE_WIDTH / 2, midY + 54);
+        }
+        ctx.fillStyle = '#FFF';
+        ctx.font = '17px sans-serif';
+        ctx.fillText('Нажмите на экран или Пробел', BASE_WIDTH / 2, midY + 86);
         ctx.textAlign = 'left';
       }
 
