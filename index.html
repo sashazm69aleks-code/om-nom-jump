@@ -765,3 +765,964 @@
         const closestX = Math.max(m.x, Math.min(pCenterX, m.x + m.width));
         const closestY = Math.max(m.y, Math.min(pCenterY, m.y + m.height));
         const dx = pCenterX - closestX;
+        const dy = pCenterY - closestY;
+
+        if (dx * dx + dy * dy < (player.radius + (isRocketActive() ? 8 : 0)) * (player.radius + (isRocketActive() ? 8 : 0))) {
+          if (isRocketActive()) {
+            spawnParticles(m.x + m.width / 2, m.y + m.height / 2, '#38bdf8', 14);
+            hitMonster(m, i, 2, true);
+          } else if (player.vy > 0 && pCenterY < m.y + m.height * 0.55) {
+            player.vy = player.jumpForce;
+            player.airBoostUsed = false;
+            startJumpAnimation(pCenterX, m.y, 1.15);
+            spawnParticles(closestX, m.y, '#38bdf8', 9);
+            hitMonster(m, i, 1, true);
+          } else {
+            damagePlayer();
+            monsters.splice(i, 1);
+          }
+          continue;
+        }
+
+        if (m.y > worldHeight + 50) {
+          monsters.splice(i, 1);
+        }
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.x += pt.vx;
+        pt.y += pt.vy;
+        pt.life -= 1;
+        if (pt.life <= 0) {
+          particles.splice(i, 1);
+        }
+      }
+
+      if (player.y > worldHeight) {
+        gameOver = true;
+      }
+    }
+
+    function drawBackground(theme) {
+      const grad = ctx.createLinearGradient(0, 0, BASE_WIDTH, worldHeight);
+      grad.addColorStop(0, theme.bgTop);
+      grad.addColorStop(1, theme.bgBottom);
+      ctx.fillStyle = grad;
+      ctx.fillRect(-20, -20, BASE_WIDTH + 40, worldHeight + 40);
+
+      ctx.save();
+      ctx.font = fontSize + 'px monospace';
+      ctx.globalAlpha = theme.mode === 'matrix' ? 0.28 : 0.11;
+      for (let i = 0; i < matrixDrops.length; i++) {
+        const ch = matrixChars[Math.floor((i * 7 + matrixDrops[i] * 3) % matrixChars.length)];
+        ctx.fillStyle = theme.matrixColor;
+        ctx.fillText(ch, i * fontSize, matrixDrops[i] * fontSize);
+      }
+      ctx.restore();
+
+      ctx.save();
+      for (let i = 0; i < ambientDrops.length; i++) {
+        const d = ambientDrops[i];
+        ctx.save();
+        ctx.translate(d.x, d.y);
+        ctx.rotate(d.ang);
+
+        ctx.fillStyle = theme.dropColor;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, d.rx, d.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.beginPath();
+        ctx.ellipse(-d.rx * 0.28, -d.ry * 0.25, d.rx * 0.28, d.ry * 0.16, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      if (theme.mode === 'iridescent') {
+        ctx.save();
+        const glow = ctx.createRadialGradient(
+          BASE_WIDTH * 0.7,
+          worldHeight * 0.25,
+          20,
+          BASE_WIDTH * 0.5,
+          worldHeight * 0.5,
+          360
+        );
+        glow.addColorStop(0, 'rgba(125, 211, 252, 0.14)');
+        glow.addColorStop(0.5, 'rgba(244, 114, 182, 0.08)');
+        glow.addColorStop(1, 'rgba(15, 23, 42, 0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, BASE_WIDTH, worldHeight);
+        ctx.restore();
+      }
+    }
+
+    function drawJumpRings() {
+      for (let i = 0; i < jumpRings.length; i++) {
+        const ring = jumpRings[i];
+        ctx.save();
+        ctx.strokeStyle = ring.color;
+        ctx.globalAlpha = Math.max(0, ring.alpha);
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.ellipse(ring.x, ring.y, ring.radius, ring.radius * 0.35, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function drawSpringCoil(cx, baseY, bounce, palette) {
+      const stretch = 1 + bounce * 0.35;
+      const coils = 5;
+      const coilGap = 3.1 * stretch;
+      const rx = 10.5;
+      const ry = 2.6;
+
+      ctx.save();
+      ctx.lineWidth = 2.4;
+
+      for (let c = 0; c < coils; c++) {
+        const y = baseY - 2 - c * coilGap;
+        const grad = ctx.createLinearGradient(cx - rx, y, cx + rx, y);
+        grad.addColorStop(0, palette.c1);
+        grad.addColorStop(0.55, palette.c2);
+        grad.addColorStop(1, palette.c1);
+
+        ctx.strokeStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(cx, y, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(cx, y - 0.8, rx * 0.78, ry * 0.5, 0, Math.PI * 1.1, Math.PI * 1.9);
+        ctx.stroke();
+        ctx.lineWidth = 2.4;
+      }
+
+      ctx.restore();
+    }
+
+    function drawRocketSprite(cx, cy, scale = 0.65, showFlame = true) {
+      const bob = Math.sin(Date.now() * 0.012) * 2.5;
+      ctx.save();
+      ctx.translate(cx, cy + bob);
+      ctx.scale(scale, scale);
+
+      if (showFlame) {
+        const flicker = 1 + Math.sin(Date.now() * 0.045) * 0.25;
+        const flameGrad = ctx.createLinearGradient(0, 26, 0, 62 * flicker);
+        flameGrad.addColorStop(0, '#e0f2fe');
+        flameGrad.addColorStop(0.45, '#22d3ee');
+        flameGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+
+        ctx.fillStyle = flameGrad;
+        ctx.beginPath();
+        ctx.moveTo(-10, 24);
+        ctx.quadraticCurveTo(-14, 42 * flicker, 0, 60 * flicker);
+        ctx.quadraticCurveTo(14, 42 * flicker, 10, 24);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      ctx.strokeStyle = '#4d7c0f';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, -34);
+      ctx.lineTo(0, -48);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 2.5;
+      ctx.fillStyle = '#16a34a';
+      ctx.beginPath();
+      ctx.moveTo(-14, 6);
+      ctx.quadraticCurveTo(-28, 12, -25, 28);
+      ctx.quadraticCurveTo(-14, 23, -12, 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(14, 6);
+      ctx.quadraticCurveTo(28, 12, 25, 28);
+      ctx.quadraticCurveTo(14, 23, 12, 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.moveTo(0, -35);
+      ctx.quadraticCurveTo(18, -14, 14, 25);
+      ctx.lineTo(-14, 25);
+      ctx.quadraticCurveTo(-18, -14, 0, -35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.rect(-13.5, 4, 27, 20);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.moveTo(0, -35);
+      ctx.quadraticCurveTo(11, -22, 12.5, -12);
+      ctx.lineTo(-12.5, -12);
+      ctx.quadraticCurveTo(-11, -22, 0, -35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#eab308';
+      ctx.beginPath();
+      ctx.ellipse(0, -2, 8.5, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.ellipse(0, -2, 5.5, 7.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.beginPath();
+      ctx.ellipse(-2, -4.5, 1.8, 3, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawPlatformPanel(p, theme) {
+      if (p.broken && p.breakAnim >= 1) return;
+
+      const radius = p.height / 2;
+      const offsetY = p.panelBounce * 4;
+
+      ctx.save();
+      ctx.translate(0, offsetY);
+
+      if (p.fragile) {
+        // Одноразовая ледяная/хрупкая панель с трещиной
+        if (p.broken) {
+          const drop = p.breakAnim * 26;
+          const alpha = Math.max(0, 1 - p.breakAnim);
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = '#bae6fd';
+          ctx.strokeStyle = '#0284c7';
+          ctx.lineWidth = 1.8;
+
+          // Левая половинка разваливается вниз-влево
+          ctx.save();
+          ctx.translate(p.x + p.width * 0.25 - p.breakAnim * 8, p.y + drop);
+          ctx.rotate(-p.breakAnim * 0.35);
+          ctx.beginPath();
+          ctx.roundRect(-p.width * 0.24, 0, p.width * 0.46, p.height, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+
+          // Правая половинка разваливается вниз-вправо
+          ctx.save();
+          ctx.translate(p.x + p.width * 0.75 + p.breakAnim * 8, p.y + drop);
+          ctx.rotate(p.breakAnim * 0.35);
+          ctx.beginPath();
+          ctx.roundRect(-p.width * 0.22, 0, p.width * 0.46, p.height, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.restore();
+          return;
+        }
+
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.88)';
+        ctx.strokeStyle = '#0369a1';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(p.x, p.y, p.width, p.height, radius);
+        ctx.fill();
+        ctx.stroke();
+
+        // Трещина по центру, чтобы игрок сразу видел хрупкую панель
+        ctx.strokeStyle = '#0c4a6e';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(p.x + p.width * 0.48, p.y + 1);
+        ctx.lineTo(p.x + p.width * 0.42, p.y + p.height * 0.5);
+        ctx.lineTo(p.x + p.width * 0.54, p.y + p.height * 0.75);
+        ctx.lineTo(p.x + p.width * 0.49, p.y + p.height - 1);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+        ctx.beginPath();
+        ctx.roundRect(p.x + 8, p.y + 2.5, p.width - 16, 3, 2);
+        ctx.fill();
+
+        ctx.restore();
+        return;
+      }
+
+      const baseFill = p.moving ? '#f59e0b' : theme.platform;
+      const shadeFill = p.moving ? '#b45309' : theme.platformShade;
+      const strokeFill = p.moving ? '#451a03' : theme.border;
+
+      ctx.fillStyle = baseFill;
+      ctx.strokeStyle = strokeFill;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect(p.x, p.y, p.width, p.height, radius);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = shadeFill;
+      ctx.beginPath();
+      ctx.roundRect(p.x + 3, p.y + p.height * 0.56, p.width - 6, p.height * 0.34, radius * 0.6);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
+      ctx.beginPath();
+      ctx.roundRect(p.x + 8, p.y + 3, p.width - 16, 3.2, 2);
+      ctx.fill();
+
+      if (p.hasSpring) {
+        drawSpringCoil(p.x + p.width / 2, p.y, p.springBounce, p.springPalette);
+      }
+
+      if (p.hasRocket) {
+        drawRocketSprite(p.x + p.width / 2, p.y - 22, 0.55, false);
+      }
+
+      ctx.restore();
+    }
+
+    // Уровень 1: Зелёный одноглазый циклоп с антеннами, шипами и синими губами (референс 4)
+    function drawMonsterLevel1(isShaking, lookX, t) {
+      ctx.strokeStyle = '#1e3a8a';
+      ctx.lineWidth = 2.6;
+      const antSway = Math.sin(t) * 3;
+
+      // Две антенны
+      ctx.beginPath();
+      ctx.moveTo(-9, -18);
+      ctx.quadraticCurveTo(-13 + antSway, -28, -11 + antSway, -34);
+      ctx.moveTo(9, -18);
+      ctx.quadraticCurveTo(13 - antSway, -28, 11 - antSway, -34);
+      ctx.stroke();
+
+      ctx.fillStyle = isShaking ? '#ffffff' : '#10b981';
+      ctx.strokeStyle = '#064e3b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(-11 + antSway, -35, 4.5, 0, Math.PI * 2);
+      ctx.arc(11 - antSway, -35, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Синие боковые шипы
+      ctx.fillStyle = isShaking ? '#ffffff' : '#0284c7';
+      ctx.strokeStyle = '#082f49';
+      ctx.lineWidth = 2;
+      const spikes = [
+        [-20, -10, -29, -14, -22, -3],
+        [-22, 0, -32, -2, -23, 7],
+        [20, -10, 29, -14, 22, -3],
+        [22, 0, 32, -2, 23, 7]
+      ];
+      for (let i = 0; i < spikes.length; i++) {
+        const s = spikes[i];
+        ctx.beginPath();
+        ctx.moveTo(s[0], s[1]);
+        ctx.lineTo(s[2], s[3]);
+        ctx.lineTo(s[4], s[5]);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Зелёное округлое тело
+      ctx.fillStyle = isShaking ? '#ffffff' : '#16a34a';
+      ctx.strokeStyle = '#052e16';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 22, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Большой центральный глаз
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, -4, 10.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#0284c7';
+      ctx.beginPath();
+      ctx.arc(lookX, -4, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#090d16';
+      ctx.beginPath();
+      ctx.arc(lookX, -4, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Синие губы и два больших белых зуба
+      ctx.fillStyle = '#2563eb';
+      ctx.strokeStyle = '#1e3a8a';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 11, 14, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(-5.5, 13, 5, 6);
+      ctx.strokeRect(-5.5, 13, 5, 6);
+      ctx.fillRect(0.5, 13, 5, 6);
+      ctx.strokeRect(0.5, 13, 5, 6);
+    }
+
+    // Уровень 2: Пушистый жучок-сердечко с ушками-сердечками и крылышками (референс 3)
+    function drawMonsterLevel2(isShaking, lookX, t) {
+      const wingFlap = Math.sin(t * 2) * 3;
+
+      // Крылышки по бокам
+      ctx.fillStyle = 'rgba(241, 245, 249, 0.85)';
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(-23, 6 + wingFlap, 9, 5.5, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(23, 6 + wingFlap, 9, 5.5, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Ушки-сердечки
+      ctx.fillStyle = isShaking ? '#ffffff' : '#f472b6';
+      ctx.strokeStyle = '#831843';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(-18, -16, 7.5, 0, Math.PI * 2);
+      ctx.arc(18, -16, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Усики с маленькими сердечками
+      ctx.strokeStyle = '#831843';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-4, -18);
+      ctx.lineTo(-7, -30);
+      ctx.moveTo(4, -18);
+      ctx.lineTo(7, -30);
+      ctx.stroke();
+
+      ctx.fillStyle = '#fb7185';
+      ctx.beginPath();
+      ctx.arc(-7, -31, 3.2, 0, Math.PI * 2);
+      ctx.arc(7, -31, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Округлый корпус
+      ctx.fillStyle = isShaking ? '#ffffff' : '#fce7f3';
+      ctx.strokeStyle = '#831843';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 22, 19, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Розовые щёчки
+      ctx.fillStyle = 'rgba(244, 114, 182, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(-13, 5, 5, 3, 0, 0, Math.PI * 2);
+      ctx.ellipse(13, 5, 5, 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Большие тёмные глаза с бликами
+      ctx.fillStyle = '#111827';
+      ctx.beginPath();
+      ctx.arc(-9, -2, 7.5, 0, Math.PI * 2);
+      ctx.arc(9, -2, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-10 + lookX * 0.5, -4, 2.8, 0, Math.PI * 2);
+      ctx.arc(8 + lookX * 0.5, -4, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Маленький ротик с клычком
+      ctx.strokeStyle = '#831843';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 4, 4, 0.1 * Math.PI, 0.9 * Math.PI);
+      ctx.stroke();
+    }
+
+    // Уровень 3: Фиолетовый трёхглазый осьминог с вытянутой шеей и щупальцами (референс 1)
+    function drawMonsterLevel3(isShaking, lookX, t) {
+      const wave = Math.sin(t * 1.4) * 2.5;
+
+      // Щупальца снизу
+      ctx.fillStyle = isShaking ? '#ffffff' : '#9333ea';
+      ctx.strokeStyle = '#3b0764';
+      ctx.lineWidth = 2.2;
+      const tentacles = [-18, -9, 0, 9, 18];
+      for (let i = 0; i < tentacles.length; i++) {
+        const tx = tentacles[i];
+        const wiggle = Math.sin(t + i) * 2.5;
+        ctx.beginPath();
+        ctx.ellipse(tx + wiggle, 21, 5.5, 3.8, (i - 2) * 0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Вытянутая фиолетовая шея
+      ctx.beginPath();
+      ctx.roundRect(-12, -14, 24, 34, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      // Три больших глаза сверху (два нижних, один верхний)
+      const eyes = [
+        { x: -7, y: -15, r: 7 },
+        { x: 7, y: -14, r: 7 },
+        { x: 1, y: -25, r: 6.2 }
+      ];
+      for (let i = 0; i < eyes.length; i++) {
+        const e = eyes[i];
+        ctx.fillStyle = '#fef9c3';
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#b45309';
+        ctx.beginPath();
+        ctx.arc(e.x + lookX * 0.6, e.y, e.r * 0.48, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#090d16';
+        ctx.beginPath();
+        ctx.arc(e.x + lookX * 0.6, e.y, e.r * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Рот с двумя крупными зубами посередине
+      ctx.fillStyle = '#4c0519';
+      ctx.beginPath();
+      ctx.ellipse(0, -1, 7, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-3.8, -5, 3.4, 5);
+      ctx.fillRect(0.4, -5, 3.4, 5);
+    }
+
+    // Уровень 4: Фантом в рваном светло-сером плаще с глазками-мишенями и чёрным дымом (референс 2)
+    function drawMonsterLevel4(isShaking, lookX, t) {
+      const smoke = Math.sin(t * 1.5) * 4;
+
+      // Чёрные тени/щупальца вокруг
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-16, 4);
+      ctx.quadraticCurveTo(-28, -4 + smoke, -24, -18);
+      ctx.moveTo(16, 4);
+      ctx.quadraticCurveTo(28, -4 - smoke, 24, -18);
+      ctx.stroke();
+
+      // Уши капюшона с тёмными кончиками
+      ctx.fillStyle = isShaking ? '#ffffff' : '#e5e7eb';
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-14, -12);
+      ctx.lineTo(-24, -28 + smoke * 0.4);
+      ctx.lineTo(-6, -18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(14, -12);
+      ctx.lineTo(24, -28 - smoke * 0.4);
+      ctx.lineTo(6, -18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Основной плащ/голова
+      ctx.beginPath();
+      ctx.ellipse(0, 1, 21, 19, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Глазки-пуговицы/мишени на капюшоне
+      ctx.fillStyle = '#090d16';
+      ctx.beginPath();
+      ctx.arc(-8, -8, 4.5, 0, Math.PI * 2);
+      ctx.arc(8, -8, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(-8, -8, 2.2, 0, Math.PI * 2);
+      ctx.arc(8, -8, 2.2, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Стежок на капюшоне
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -18);
+      ctx.lineTo(0, -2);
+      ctx.stroke();
+
+      // Светящиеся глаза из-под капюшона
+      ctx.fillStyle = '#111827';
+      ctx.beginPath();
+      ctx.ellipse(-7 + lookX * 0.6, 6, 4.5, 5.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(7 + lookX * 0.6, 6, 4.5, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(-7 + lookX * 0.6, 5, 1.8, 0, Math.PI * 2);
+      ctx.arc(7 + lookX * 0.6, 5, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Уровень 5: Большой синий рогатый монстр с полосатыми рогами и пятью глазками (референс 5)
+    function drawMonsterLevel5(isShaking, lookX, t, hp, maxHp) {
+      // Полосатые оранжево-фиолетовые рога
+      ctx.fillStyle = isShaking ? '#ffffff' : '#f97316';
+      ctx.strokeStyle = '#4c1d95';
+      ctx.lineWidth = 2.4;
+
+      ctx.beginPath();
+      ctx.moveTo(-14, -16);
+      ctx.quadraticCurveTo(-26, -26, -20, -36);
+      ctx.quadraticCurveTo(-12, -26, -8, -18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(14, -16);
+      ctx.quadraticCurveTo(26, -26, 20, -36);
+      ctx.quadraticCurveTo(12, -26, 8, -18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Большое синее пушистое тело
+      ctx.fillStyle = isShaking ? '#ffffff' : '#0284c7';
+      ctx.strokeStyle = '#0c4a6e';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 27, 23, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Ошейник с заклёпками
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillRect(-23, 12, 46, 5);
+      ctx.strokeRect(-23, 12, 46, 5);
+
+      // 5 маленьких глазок сверху
+      const miniEyes = [
+        [-11, -11], [-5, -14], [0, -16], [5, -14], [11, -11]
+      ];
+      for (let i = 0; i < miniEyes.length; i++) {
+        const ex = miniEyes[i][0];
+        const ey = miniEyes[i][1];
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(ex, ey, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#090d16';
+        ctx.beginPath();
+        ctx.arc(ex + lookX * 0.4, ey, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Большая фиолетовая пасть с белыми клыками
+      ctx.fillStyle = '#581c87';
+      ctx.strokeStyle = '#3b0764';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 1, 16, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      const fangs = [-10, -4, 3, 9];
+      for (let i = 0; i < fangs.length; i++) {
+        ctx.beginPath();
+        ctx.moveTo(fangs[i] - 2.2, -7);
+        ctx.lineTo(fangs[i], -2);
+        ctx.lineTo(fangs[i] + 2.2, -7);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Полоска HP над боссом 5 уровня, если у него > 1 HP
+      if (maxHp > 1) {
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(-16, -42, 32, 4);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(-16, -42, 32 * (hp / maxHp), 4);
+      }
+    }
+
+    function drawMonsters() {
+      const t = Date.now() * 0.012;
+
+      for (let i = 0; i < monsters.length; i++) {
+        const m = monsters[i];
+        const isShaking = m.shakeTimer > 0;
+        const vibX = isShaking ? Math.sin(Date.now() * 0.09) * 5 : 0;
+        const vibY = isShaking ? Math.cos(Date.now() * 0.08) * 3 : 0;
+        const cx = m.x + m.width / 2 + vibX;
+        const cy = m.y + m.height / 2 + vibY;
+        const lookX = Math.max(-2.5, Math.min(2.5, (player.x - m.x) * 0.02));
+
+        ctx.save();
+        ctx.translate(cx, cy);
+
+        if (m.levelType === 1) {
+          drawMonsterLevel1(isShaking, lookX, t);
+        } else if (m.levelType === 2) {
+          drawMonsterLevel2(isShaking, lookX, t);
+        } else if (m.levelType === 3) {
+          drawMonsterLevel3(isShaking, lookX, t);
+        } else if (m.levelType === 4) {
+          drawMonsterLevel4(isShaking, lookX, t);
+        } else {
+          drawMonsterLevel5(isShaking, lookX, t, m.hp, m.maxHp);
+        }
+
+        ctx.restore();
+      }
+    }
+
+    function drawOmNom() {
+      if (!isRocketActive() && player.invulnTimer > 0 && Math.floor(player.invulnTimer / 5) % 2 === 0) return;
+
+      const cx = player.x + player.radius;
+      const cy = player.y + player.radius;
+      const r = player.radius;
+
+      if (isRocketActive()) {
+        drawRocketSprite(cx, cy + 6, 0.9, true);
+      }
+
+      let scaleX = 1;
+      let scaleY = 1;
+      let extraShiftY = 0;
+
+      if (player.jumpAnim > 0.72) {
+        const squashT = (player.jumpAnim - 0.72) / 0.28;
+        scaleX = 1 + 0.22 * squashT;
+        scaleY = 1 - 0.2 * squashT;
+        extraShiftY = 3 * squashT;
+      } else if (player.jumpAnim > 0) {
+        const stretchT = player.jumpAnim / 0.72;
+        const boost = 0.16 * player.jumpAnimPower * stretchT;
+        scaleX = 1 - boost * 0.85;
+        scaleY = 1 + boost;
+      } else if (player.vy < -2) {
+        scaleX = 0.92;
+        scaleY = 1.08;
+      } else if (player.vy > 3) {
+        scaleX = 1.08;
+        scaleY = 0.92;
+      }
+
+      const tilt = Math.max(-0.22, Math.min(0.22, player.vx * 0.03));
+      const lookX = player.vx * 0.35;
+      const isBlinking = player.blinkTimer > 172;
+      const wave = Math.sin(Date.now() * 0.012) * 3;
+      const legKick = player.jumpAnim > 0 ? Math.sin(player.jumpAnim * Math.PI) * 6 : (player.vy < 0 ? -wave : 0);
+
+      ctx.save();
+      ctx.translate(cx, cy + extraShiftY);
+      ctx.rotate(tilt);
+      ctx.scale(scaleX, scaleY);
+
+      if (isRocketActive()) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 9, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#1a3300';
+
+      ctx.fillStyle = '#8cc63f';
+      ctx.beginPath();
+      ctx.moveTo(-4, -r + 2);
+      ctx.quadraticCurveTo(-2 + wave, -r - 13, 6 + wave, -r - 9);
+      ctx.quadraticCurveTo(2, -r + 2, 4, -r + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#7ac143';
+      ctx.beginPath();
+      ctx.ellipse(-r + 3, r - 6 + legKick, 7, 5, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.ellipse(r - 3, r - 6 + legKick, 7, 5, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#8cc63f';
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#991b1b';
+      ctx.beginPath();
+      ctx.ellipse(0, 7, 12, 8, 0, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.moveTo(-7, 7);
+      ctx.lineTo(-5, 10);
+      ctx.lineTo(-3, 7);
+      ctx.moveTo(3, 7);
+      ctx.lineTo(5, 10);
+      ctx.lineTo(7, 7);
+      ctx.fill();
+
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(-8, -6, 10, 0, Math.PI * 2);
+      ctx.arc(8, -6, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (isBlinking) {
+        ctx.beginPath();
+        ctx.moveTo(-16, -6);
+        ctx.lineTo(-1, -6);
+        ctx.moveTo(1, -6);
+        ctx.lineTo(16, -6);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#111827';
+        ctx.beginPath();
+        ctx.arc(-6 + lookX, -5, 4, 0, Math.PI * 2);
+        ctx.arc(6 + lookX, -5, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    function draw() {
+      const theme = getTheme();
+      const currentLevel = getLevel();
+
+      ctx.save();
+      if (screenShake > 0) {
+        const sx = (Math.random() * 2 - 1) * screenShake;
+        const sy = (Math.random() * 2 - 1) * screenShake;
+        ctx.translate(sx, sy);
+      }
+
+      drawBackground(theme);
+      drawJumpRings();
+
+      for (let i = 0; i < platforms.length; i++) {
+        drawPlatformPanel(platforms[i], theme);
+      }
+
+      ctx.fillStyle = '#ff2a2a';
+      for (let i = 0; i < projectiles.length; i++) {
+        const pr = projectiles[i];
+        ctx.beginPath();
+        ctx.arc(pr.x, pr.y, pr.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      drawMonsters();
+      drawOmNom();
+
+      for (let i = 0; i < particles.length; i++) {
+        const pt = particles[i];
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(pt.x, pt.y, 4, 4);
+      }
+
+      const hudTop = Math.max(30, viewOffsetY + 28);
+      ctx.fillStyle = theme.text;
+      ctx.font = 'bold 18px sans-serif';
+      ctx.fillText('Счёт: ' + score, 15, hudTop);
+
+      ctx.font = 'bold 15px sans-serif';
+      ctx.fillText('Жизни: ' + '♥'.repeat(Math.max(0, player.lives)), 15, hudTop + 22);
+      ctx.fillText('Уровень: ' + currentLevel + ' / 5', 15, hudTop + 44);
+
+      if (isRocketActive()) {
+        const secLeft = (player.rocketTimer / 60).toFixed(1);
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = 'bold 15px sans-serif';
+        ctx.fillText('Ракета: ' + secLeft + 'с', 15, hudTop + 66);
+      }
+
+      if (gameOver) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
+        ctx.fillRect(-20, -20, BASE_WIDTH + 40, worldHeight + 40);
+
+        const midY = worldHeight * 0.45;
+        ctx.fillStyle = '#FFF';
+        ctx.font = 'bold 28px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Игра окончена!', BASE_WIDTH / 2, midY - 30);
+        ctx.font = '18px sans-serif';
+        ctx.fillText('Итоговый счёт: ' + score + ' (Уровень ' + currentLevel + ')', BASE_WIDTH / 2, midY + 10);
+        ctx.fillText('Нажмите на экран или Пробел', BASE_WIDTH / 2, midY + 50);
+        ctx.textAlign = 'left';
+      }
+
+      ctx.restore();
+    }
+
+    function loop() {
+      update();
+      draw();
+      if (!gameOver) {
+        animFrameId = requestAnimationFrame(loop);
+      }
+    }
+
+    initPlatforms();
+    loop();
+  </script>
+</body>
+</html>
