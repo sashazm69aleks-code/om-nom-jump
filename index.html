@@ -303,7 +303,7 @@
         radius: 8,
         maxRadius: power > 1.2 ? 42 : 28,
         alpha: 0.85,
-        color: power > 1.2 ? '#facc15' : '#67e8f9'
+        color: power > 1.2 ? '#facc15' : '#fb7185'
       });
     }
 
@@ -443,7 +443,7 @@
         player.vy = -10.5;
         player.airBoostUsed = true;
         startJumpAnimation(player.x + player.radius, player.y + player.radius * 2, 0.9);
-        spawnParticles(player.x + player.radius, player.y + player.radius * 1.8, '#22d3ee', 7);
+        spawnParticles(player.x + player.radius, player.y + player.radius * 1.8, '#fb7185', 7);
       }
     }
 
@@ -885,7 +885,6 @@
         ctx.lineJoin = 'round';
 
         const s = h.size;
-        // Буква "H" со штрихами
         ctx.beginPath();
         ctx.moveTo(-s * 0.85, -s * 0.45);
         ctx.lineTo(-s * 0.8, s * 0.45);
@@ -894,7 +893,6 @@
         ctx.moveTo(-s * 0.9, s * 0.02);
         ctx.lineTo(-s * 0.35, -s * 0.04);
 
-        // Буква "A" со штрихами
         ctx.moveTo(-s * 0.05, s * 0.44);
         ctx.lineTo(s * 0.25, -s * 0.45);
         ctx.lineTo(s * 0.55, s * 0.44);
@@ -915,7 +913,6 @@
       ctx.shadowColor = '#e11d48';
       ctx.shadowBlur = 16;
 
-      // Волнистые неоновые нити по левому и правому краям
       ctx.beginPath();
       for (let y = 0; y <= worldHeight; y += 24) {
         const waveL = 6 + Math.sin(t * 1.8 + y * 0.03) * 8;
@@ -1704,247 +1701,453 @@
       }
     }
 
-    // Главный персонаж: пушистый рогатый зверёк с длинными ушами, клыками и хвостиком
-    // с аккуратной неоновой подсветкой (контуры и детали остаются чётко видны)
+    // Главный персонаж точно по референсу:
+    // отдельное тело, лапки, выразительная анимация прыжка ногами,
+    // а неоном светятся только яркие детали (ушки, рожки, грудка, хвостик, глазки)
     function drawHero() {
       if (!isRocketActive() && player.invulnTimer > 0 && Math.floor(player.invulnTimer / 5) % 2 === 0) return;
 
       const cx = player.x + player.radius;
       const cy = player.y + player.radius;
-      const r = player.radius;
       const t = Date.now() * 0.012;
 
       if (isRocketActive()) {
-        drawRocketSprite(cx, cy + 6, 0.9, true);
+        drawRocketSprite(cx, cy + 8, 0.9, true);
       }
 
-      let scaleX = 1;
-      let scaleY = 1;
-      let extraShiftY = 0;
+      // Расчёт позы прыжка ногами (при отталкивании ноги вытягиваются вниз, в падении поджимаются)
+      let legExtend = 0;
+      let bodyScaleX = 1;
+      let bodyScaleY = 1;
+      let shiftY = 0;
 
       if (player.jumpAnim > 0.72) {
         const squashT = (player.jumpAnim - 0.72) / 0.28;
-        scaleX = 1 + 0.2 * squashT;
-        scaleY = 1 - 0.18 * squashT;
-        extraShiftY = 3 * squashT;
+        bodyScaleX = 1 + 0.14 * squashT;
+        bodyScaleY = 1 - 0.14 * squashT;
+        legExtend = -4 * squashT;
+        shiftY = 3 * squashT;
       } else if (player.jumpAnim > 0) {
         const stretchT = player.jumpAnim / 0.72;
-        const boost = 0.14 * player.jumpAnimPower * stretchT;
-        scaleX = 1 - boost * 0.8;
-        scaleY = 1 + boost;
+        bodyScaleX = 1 - 0.09 * stretchT;
+        bodyScaleY = 1 + 0.12 * stretchT;
+        legExtend = 8 * stretchT * player.jumpAnimPower;
+        shiftY = -2 * stretchT;
       } else if (player.vy < -2) {
-        scaleX = 0.94;
-        scaleY = 1.06;
-      } else if (player.vy > 3) {
-        scaleX = 1.06;
-        scaleY = 0.94;
+        legExtend = Math.min(7, (-player.vy) * 0.55);
+        bodyScaleX = 0.95;
+        bodyScaleY = 1.05;
+      } else if (player.vy > 2) {
+        legExtend = -Math.min(4.5, player.vy * 0.35);
+        bodyScaleX = 1.04;
+        bodyScaleY = 0.96;
       }
 
       const tilt = Math.max(-0.2, Math.min(0.2, player.vx * 0.028));
       const lookX = Math.max(-2.5, Math.min(2.5, player.vx * 0.35));
       const isBlinking = player.blinkTimer > 172;
-      const earWave = Math.sin(t * 1.4) * 0.08 + player.vx * 0.015;
-      const tailWave = Math.sin(t * 1.9) * 4;
+      const earWave = Math.sin(t * 1.5) * 0.09 + player.vx * 0.014;
+      const tailWave = Math.sin(t * 2.0) * 0.18 - player.vx * 0.03;
       const curlWave = Math.cos(t * 2.2) * 2;
-      const neonPulse = 0.55 + Math.sin(t * 1.6) * 0.2;
+      const armWave = legExtend * 0.45;
+      const neonGlow = 10 + Math.sin(t * 1.8) * 3;
+
+      const furDark = '#2b3040';
+      const furMid = '#3b4256';
+      const outline = '#12151f';
+      const neonPink = '#ff3b7f';
+      const neonPinkBright = '#ff75a6';
 
       ctx.save();
-      ctx.translate(cx, cy + extraShiftY);
+      ctx.translate(cx, cy + shiftY);
       ctx.rotate(tilt);
-      ctx.scale(scaleX, scaleY);
+      ctx.scale(bodyScaleX, bodyScaleY);
 
-      // Мягкое неоновое свечение вокруг персонажа (без сильного засвета тела)
+      // 1. Изогнутый хвост с пушистой светящейся кисточкой справа
       ctx.save();
-      ctx.strokeStyle = isRocketActive()
-        ? `rgba(56, 189, 248, ${neonPulse + 0.2})`
-        : `rgba(34, 211, 238, ${neonPulse})`;
-      ctx.lineWidth = 2.2;
-      ctx.shadowColor = isRocketActive() ? '#38bdf8' : '#22d3ee';
-      ctx.shadowBlur = 11;
-      ctx.beginPath();
-      ctx.ellipse(0, 1, r + 4, r + 5, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+      ctx.translate(10, 12);
+      ctx.rotate(tailWave);
 
-      // Пушистый хвостик с розовым кончиком справа сзади
-      ctx.save();
-      ctx.translate(r - 2, 6);
-      ctx.rotate(tailWave * 0.04);
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 2.4;
-      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 4.6;
+      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.quadraticCurveTo(10, -4, 13, -12);
-      ctx.quadraticCurveTo(18, -14, 17, -7);
-      ctx.quadraticCurveTo(12, -1, 0, 4);
-      ctx.closePath();
-      ctx.fill();
+      ctx.bezierCurveTo(10, 2, 13, -8, 12, -16);
       ctx.stroke();
 
-      ctx.fillStyle = '#f43f5e';
+      ctx.strokeStyle = furDark;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(14, -11, 4.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(10, 2, 13, -8, 12, -16);
+      ctx.stroke();
 
-      // Длинные ушки с розовой серединкой
+      // Пушистый кончик хвоста с неоновой подсветкой
       ctx.save();
-      ctx.translate(-11, -r + 3);
-      ctx.rotate(-0.22 + earWave);
-      ctx.fillStyle = '#334155';
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2.2;
+      ctx.shadowColor = neonPink;
+      ctx.shadowBlur = neonGlow;
+      ctx.fillStyle = neonPink;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.ellipse(0, -10, 6.2, 13, 0, 0, Math.PI * 2);
+      ctx.moveTo(9, -13);
+      ctx.quadraticCurveTo(6, -22, 13, -27);
+      ctx.quadraticCurveTo(14, -22, 17, -23);
+      ctx.quadraticCurveTo(19, -16, 13, -12);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#fb7185';
-      ctx.beginPath();
-      ctx.ellipse(0, -9, 3, 8, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.restore();
       ctx.restore();
 
-      ctx.save();
-      ctx.translate(11, -r + 3);
-      ctx.rotate(0.22 - earWave);
-      ctx.fillStyle = '#334155';
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.ellipse(0, -10, 6.2, 13, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#fb7185';
-      ctx.beginPath();
-      ctx.ellipse(0, -9, 3, 8, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      // 2. Задние лапки с пальчиками и подушечками (разгибаются при прыжке)
+      const drawHindLeg = (side) => {
+        ctx.save();
+        const hipX = side * 8.5;
+        const hipY = 12;
+        const footY = 20 + legExtend;
+        const footX = side * (11 + legExtend * 0.25);
 
-      // Кудряшка-завиток сверху
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(0, -r - 1);
-      ctx.quadraticCurveTo(3 + curlWave, -r - 9, -1 + curlWave, -r - 11);
-      ctx.arc(-2 + curlWave, -r - 9, 2.2, 0, Math.PI * 1.6);
-      ctx.stroke();
-
-      // Два маленьких рожка
-      ctx.fillStyle = '#f43f5e';
-      ctx.strokeStyle = '#4c0519';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(-8, -r + 5);
-      ctx.quadraticCurveTo(-11, -r - 4, -6, -r - 2);
-      ctx.quadraticCurveTo(-4, -r + 3, -5, -r + 6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(8, -r + 5);
-      ctx.quadraticCurveTo(11, -r - 4, 6, -r - 2);
-      ctx.quadraticCurveTo(4, -r + 3, 5, -r + 6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Основное тело зверька
-      ctx.fillStyle = '#334155';
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Розовый пушистый воротничок на груди
-      ctx.fillStyle = '#f43f5e';
-      ctx.strokeStyle = '#881337';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(-10, 11);
-      ctx.lineTo(-5, 16);
-      ctx.lineTo(0, 12);
-      ctx.lineTo(5, 16);
-      ctx.lineTo(10, 11);
-      ctx.lineTo(0, 20);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Лапки снизу
-      const pawKick = player.jumpAnim > 0 ? Math.sin(player.jumpAnim * Math.PI) * 3 : 0;
-      ctx.fillStyle = '#334155';
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.ellipse(-9, r - 1 + pawKick, 5.5, 4, -0.15, 0, Math.PI * 2);
-      ctx.ellipse(9, r - 1 + pawKick, 5.5, 4, 0.15, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Большие жёлтые глаза
-      ctx.fillStyle = '#facc15';
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(-8, -5, 7.2, 0, Math.PI * 2);
-      ctx.arc(8, -5, 7.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      if (isBlinking) {
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 2;
+        // Бедро / голень
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 7.5;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(-14, -5);
-        ctx.lineTo(-2, -5);
-        ctx.moveTo(2, -5);
-        ctx.lineTo(14, -5);
+        ctx.moveTo(hipX, hipY);
+        ctx.lineTo(footX, footY);
         ctx.stroke();
-      } else {
-        ctx.fillStyle = '#090d16';
+
+        ctx.strokeStyle = furDark;
+        ctx.lineWidth = 4.5;
         ctx.beginPath();
-        ctx.arc(-7 + lookX * 0.6, -5, 3.2, 0, Math.PI * 2);
-        ctx.arc(7 + lookX * 0.6, -5, 3.2, 0, Math.PI * 2);
+        ctx.moveTo(hipX, hipY);
+        ctx.lineTo(footX, footY);
+        ctx.stroke();
+
+        // Ступня с тремя пальчиками
+        ctx.translate(footX, footY);
+        ctx.rotate(side * (0.28 - legExtend * 0.03));
+
+        ctx.fillStyle = furMid;
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.ellipse(0, 1.5, 6.2, 4.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Подушечки на лапках (с лёгким розовым акцентом)
+        ctx.fillStyle = '#9d5c78';
+        ctx.beginPath();
+        ctx.arc(0, 2, 2.2, 0, Math.PI * 2);
+        ctx.arc(-2.5, -0.5, 1.1, 0, Math.PI * 2);
+        ctx.arc(0, -1, 1.1, 0, Math.PI * 2);
+        ctx.arc(2.5, -0.5, 1.1, 0, Math.PI * 2);
         ctx.fill();
 
+        ctx.restore();
+      };
+
+      drawHindLeg(-1);
+      drawHindLeg(1);
+
+      // 3. Пушистое овальное туловище (пузик)
+      ctx.fillStyle = furDark;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(0, 9, 13.5, 12.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Лёгкий объём на животике
+      ctx.fillStyle = furMid;
+      ctx.beginPath();
+      ctx.ellipse(0, 10.5, 9.5, 8.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 4. Яркий неоновый пушистый воротничок на грудке (пузик)
+      ctx.save();
+      ctx.shadowColor = neonPink;
+      ctx.shadowBlur = neonGlow;
+      ctx.fillStyle = neonPink;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-10, 2);
+      ctx.lineTo(-7, 8);
+      ctx.lineTo(-4.5, 6);
+      ctx.lineTo(-2.5, 11);
+      ctx.lineTo(0, 8);
+      ctx.lineTo(2.5, 11);
+      ctx.lineTo(4.5, 6);
+      ctx.lineTo(7, 8);
+      ctx.lineTo(10, 2);
+      ctx.quadraticCurveTo(0, 5, -10, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Яркий внутренний блик на пузике
+      ctx.fillStyle = neonPinkBright;
+      ctx.beginPath();
+      ctx.moveTo(-5, 3.5);
+      ctx.lineTo(-2, 7.5);
+      ctx.lineTo(0, 5.5);
+      ctx.lineTo(2, 7.5);
+      ctx.lineTo(5, 3.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // 5. Передние лапки с пальчиками
+      const drawFrontArm = (side) => {
+        ctx.save();
+        ctx.translate(side * 11, 5 - armWave * 0.35);
+        ctx.rotate(side * (-0.35 + armWave * 0.04));
+
+        ctx.fillStyle = furDark;
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.ellipse(side * 2.5, 1.5, 5.5, 3.4, side * 0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Пальчики на передней лапке
+        ctx.beginPath();
+        ctx.moveTo(side * 5.5, 0.2);
+        ctx.lineTo(side * 7.5, 0.6);
+        ctx.moveTo(side * 5.2, 2.2);
+        ctx.lineTo(side * 7.2, 2.8);
+        ctx.stroke();
+
+        ctx.restore();
+      };
+
+      drawFrontArm(-1);
+      drawFrontArm(1);
+
+      // 6. Длинные заострённые ушки с неоновой розовой серединкой
+      const drawEar = (side) => {
+        ctx.save();
+        ctx.translate(side * 10.5, -14);
+        ctx.rotate(side * 0.24 + (side === -1 ? earWave : -earWave));
+
+        // Внешнее тёмное ухо с пушистой зазубринкой
+        ctx.fillStyle = furDark;
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-6, 4);
+        ctx.quadraticCurveTo(-8.5, -9, -1.5, -20);
+        ctx.lineTo(0.5, -16);
+        ctx.lineTo(2.5, -19.5);
+        ctx.quadraticCurveTo(8.5, -8, 6, 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Светящаяся неоновая внутренняя часть ушка
+        ctx.save();
+        ctx.shadowColor = neonPink;
+        ctx.shadowBlur = neonGlow;
+        ctx.fillStyle = neonPink;
+        ctx.beginPath();
+        ctx.moveTo(-3.3, 2);
+        ctx.quadraticCurveTo(-4.5, -7, 0.2, -14.5);
+        ctx.quadraticCurveTo(4.5, -7, 3.3, 2);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = neonPinkBright;
+        ctx.beginPath();
+        ctx.ellipse(0, -4.5, 1.4, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.restore();
+      };
+
+      drawEar(-1);
+      drawEar(1);
+
+      // 7. Голова с пушистыми щёчками и вихром
+      ctx.fillStyle = furDark;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-14, -13);
+      // Пушистый чубчик сверху
+      ctx.quadraticCurveTo(-7, -20, -2.5, -19.5);
+      ctx.lineTo(-1, -22.5);
+      ctx.lineTo(1.5, -19.5);
+      ctx.quadraticCurveTo(7, -20, 14, -13);
+      // Правая пушистая щёчка
+      ctx.lineTo(18.5, -8);
+      ctx.lineTo(16, -6);
+      ctx.lineTo(19, -3);
+      ctx.quadraticCurveTo(16, 4, 0, 4.5);
+      // Левая пушистая щёчка
+      ctx.quadraticCurveTo(-16, 4, -19, -3);
+      ctx.lineTo(-16, -6);
+      ctx.lineTo(-18.5, -8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Завиток-пружинка на макушке
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -20);
+      ctx.quadraticCurveTo(3.5 + curlWave, -27, -0.5 + curlWave, -29);
+      ctx.arc(-1.8 + curlWave, -27, 2.1, 0, Math.PI * 1.65);
+      ctx.stroke();
+
+      // 8. Два полосатых неоновых рожка
+      const drawHorn = (side) => {
+        ctx.save();
+        ctx.translate(side * 7.2, -16);
+        ctx.rotate(side * 0.25);
+
+        ctx.shadowColor = neonPink;
+        ctx.shadowBlur = neonGlow;
+        ctx.fillStyle = neonPink;
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 1.7;
+        ctx.beginPath();
+        ctx.moveTo(-3.4, 2);
+        ctx.quadraticCurveTo(-3.5, -5, 0, -9.5);
+        ctx.quadraticCurveTo(3.5, -5, 3.4, 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Полоски на рожке
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#881337';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(-2.6, -1.5);
+        ctx.quadraticCurveTo(0, -0.5, 2.6, -1.5);
+        ctx.moveTo(-1.9, -4.8);
+        ctx.quadraticCurveTo(0, -3.8, 1.9, -4.8);
+        ctx.stroke();
+
+        ctx.restore();
+      };
+
+      drawHorn(-1);
+      drawHorn(1);
+
+      // 9. Светящиеся неоновые бровки и румянец
+      ctx.save();
+      ctx.shadowColor = neonPink;
+      ctx.shadowBlur = 6;
+      ctx.fillStyle = neonPinkBright;
+      ctx.beginPath();
+      ctx.ellipse(-6.5, -13.2, 2.6, 1.1, -0.25, 0, Math.PI * 2);
+      ctx.ellipse(6.5, -13.2, 2.6, 1.1, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.fillStyle = 'rgba(255, 59, 127, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(-12.5, -3.5, 3.2, 1.7, 0, 0, Math.PI * 2);
+      ctx.ellipse(12.5, -3.5, 3.2, 1.7, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 10. Большие янтарно-золотые глаза с тёплым свечением
+      ctx.save();
+      ctx.shadowColor = '#facc15';
+      ctx.shadowBlur = 7;
+      ctx.fillStyle = '#fde047';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(-6.6, -7.2, 5.6, 6.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(6.6, -7.2, 5.6, 6.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      if (isBlinking) {
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-11.5, -7.2);
+        ctx.lineTo(-1.8, -7.2);
+        ctx.moveTo(1.8, -7.2);
+        ctx.lineTo(11.5, -7.2);
+        ctx.stroke();
+      } else {
+        // Красно-янтарная радужка
+        ctx.fillStyle = '#b45309';
+        ctx.beginPath();
+        ctx.ellipse(-5.8 + lookX * 0.55, -7.2, 3.1, 3.8, 0, 0, Math.PI * 2);
+        ctx.ellipse(5.8 + lookX * 0.55, -7.2, 3.1, 3.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Тёмный зрачок
+        ctx.fillStyle = '#1c0a00';
+        ctx.beginPath();
+        ctx.ellipse(-5.8 + lookX * 0.55, -7.2, 1.7, 2.3, 0, 0, Math.PI * 2);
+        ctx.ellipse(5.8 + lookX * 0.55, -7.2, 1.7, 2.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Белые блики
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(-8 + lookX * 0.6, -6.5, 1.3, 0, Math.PI * 2);
-        ctx.arc(6 + lookX * 0.6, -6.5, 1.3, 0, Math.PI * 2);
+        ctx.arc(-6.9 + lookX * 0.55, -8.8, 1.35, 0, Math.PI * 2);
+        ctx.arc(4.7 + lookX * 0.55, -8.8, 1.35, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Розовый носик, улыбка и два клычка
-      ctx.fillStyle = '#fb7185';
+      // 11. Светящийся розовый носик, улыбка и два клычка
+      ctx.save();
+      ctx.shadowColor = neonPink;
+      ctx.shadowBlur = 6;
+      ctx.fillStyle = neonPinkBright;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.ellipse(0, 2, 3.5, 2.2, 0, 0, Math.PI * 2);
+      ctx.moveTo(-2.4, -2.2);
+      ctx.lineTo(2.4, -2.2);
+      ctx.lineTo(0, -0.1);
+      ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+      ctx.restore();
 
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(-7, 6);
-      ctx.quadraticCurveTo(0, 10, 7, 6);
+      ctx.moveTo(-6.5, 0.2);
+      ctx.quadraticCurveTo(-2.5, 2.2, 0, 0.7);
+      ctx.quadraticCurveTo(2.5, 2.2, 6.5, 0.2);
       ctx.stroke();
 
-      ctx.fillStyle = '#ffffff';
+      // Два белых клычка
+      ctx.fillStyle = '#fffbeb';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.moveTo(-5, 7);
-      ctx.lineTo(-3.5, 10.5);
-      ctx.lineTo(-2, 7.5);
+      ctx.moveTo(-5.2, 1.2);
+      ctx.lineTo(-4.0, 3.9);
+      ctx.lineTo(-2.8, 1.4);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
 
       ctx.beginPath();
-      ctx.moveTo(5, 7);
-      ctx.lineTo(3.5, 10.5);
-      ctx.lineTo(2, 7.5);
+      ctx.moveTo(5.2, 1.2);
+      ctx.lineTo(4.0, 3.9);
+      ctx.lineTo(2.8, 1.4);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
 
       ctx.restore();
     }
